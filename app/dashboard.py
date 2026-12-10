@@ -1,5 +1,9 @@
 """
-SmartQueue Dashboard — Phase 7 (pre-ML) with Petri-net Model tab.
+SmartQueue Dashboard — Phase 7 (pre-ML).
+Model view draws the formal diagrams that underpin the project:
+the methodology cycle, the Petri net with real tokens and a firing rule,
+the model classification, and the four station-service processes.
+
 Run: streamlit run app/dashboard.py
 """
 import sys
@@ -39,11 +43,12 @@ def run_sim(num_servers, schedule_name, service_dist, seed):
     return pd.DataFrame([{
         "arrival": r.arrival_date,
         "start": r.service_start_date,
-        "departure": r.exit_date,          # ← use exit_date, not departure_date
+        "departure": r.exit_date,
         "wait": r.waiting_time,
         "service": r.service_time,
         "q_at_arrival": r.queue_size_at_arrival,
     } for r in recs])
+
 
 df = load_dataset(str(DATA_CSV))
 
@@ -80,7 +85,7 @@ with tab_overview:
     fig.add_vline(x=1.0, line_dash="dot", line_color="#555", opacity=0.6,
                   annotation_text="ρ = 1 (unstable)", annotation_position="top")
     fig.update_layout(height=520, legend_title="servers")
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
     st.caption("Each point is one simulation run. The vertical cluster above ρ=1 "
                "is the finite-horizon artefact of an overloaded queue.")
 
@@ -90,10 +95,10 @@ with tab_overview:
         d = f2.multiselect("Service dist", df.service_dist.unique(), df.service_dist.unique())
         n = f3.multiselect("Servers", sorted(df.num_servers.unique()), sorted(df.num_servers.unique()))
         filt = df[df.schedule_name.isin(s) & df.service_dist.isin(d) & df.num_servers.isin(n)]
-        st.dataframe(filt.head(150), use_container_width=True, hide_index=True)
+        st.dataframe(filt.head(150), width="stretch", hide_index=True)
 
 # ======================================================================
-# LIVE
+# LIVE SIMULATION
 # ======================================================================
 with tab_live:
     c1, c2, c3, c4 = st.columns(4)
@@ -104,13 +109,11 @@ with tab_live:
 
     if st.button("Run", type="primary"):
         with st.spinner("Ciw simulation..."):
-            r = run_sim(n_srv, sched, dist, int(seed))
-        st.session_state.simulation_results = r
-        st.session_state.simulation_params = (n_srv, sched, dist, int(seed))
+            st.session_state.sim_results = run_sim(n_srv, sched, dist, int(seed))
+            st.session_state.sim_params = (n_srv, sched, dist, int(seed))
 
-    # Display stored simulation results if they exist and params match
-    r = st.session_state.get("simulation_results", None)
-    if r is not None and st.session_state.get("simulation_params", None) == (n_srv, sched, dist, int(seed)):
+    r = st.session_state.get("sim_results", None)
+    if r is not None and st.session_state.get("sim_params", None) == (n_srv, sched, dist, int(seed)):
         if r.empty:
             st.warning("No customers served in this run.")
         else:
@@ -125,9 +128,9 @@ with tab_live:
             fig.add_vline(x=5, line_dash="dash", line_color="#C44E52",
                           annotation_text="SLA 5 min", annotation_position="top")
             fig.update_layout(height=360, showlegend=False, title="Waiting-time distribution")
-            st.plotly_chart(fig, use_container_width=True)
+            st.plotly_chart(fig, width="stretch")
             st.dataframe(r[["arrival", "start", "departure", "wait", "service"]].head(25),
-                         use_container_width=True, hide_index=True)
+                         width="stretch", hide_index=True)
 
 # ======================================================================
 # QUEUE OVER DAY
@@ -162,70 +165,273 @@ with tab_day:
             prev = end
         fig.update_layout(height=440, xaxis_title="time (min)", yaxis_title="queue length",
                           showlegend=False, title="Queue length over the day")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
         st.caption("Peak windows shaded. The queue builds when λ approaches c·μ.")
 
 # ======================================================================
-# MODEL VIEW — Petri net diagram (conceptual counterpart to DES)
+# MODEL VIEW
 # ======================================================================
 with tab_model:
-    st.header("Model view: FIFO queue as a Petri net")
+    st.header("Model view")
+
+    # ----------------------------------------------------------------
+    # A. Simulation methodology cycle
+    # ----------------------------------------------------------------
+    st.subheader("Simulation methodology cycle")
     st.markdown(
-        "The discrete-event simulation (Ciw) and the Petri net below are two "
-        "formalisms for the *same* system. Places (circles) hold tokens; "
-        "transitions (bars) consume and produce tokens. The number of tokens "
-        "in the **Servers** place is exactly the `c` in M/M/c."
+        "This figure shows how a simulation project moves between four boxes. "
+        "**Real system** is the hospital reception. **Conceptual model** is the "
+        "abstract description (the M/M/c queue and its Petri net). **Simulation "
+        "program** is the Ciw engine. **Results** are the metrics in the dataset. "
+        "The solid arrows go forward; the dashed arrows are the checks that keep "
+        "the loop honest."
     )
 
-    from streamlit_flow import streamlit_flow
-    from streamlit_flow.elements import StreamlitFlowNode, StreamlitFlowEdge
-    from streamlit_flow.state import StreamlitFlowState
+    method_fig = go.Figure()
+    boxes = [
+        (0.5, 2.0, "Real system", "#d4f0e0"),
+        (2.5, 2.0, "Conceptual model", "#d6e6fa"),
+        (4.5, 2.0, "Simulation program", "#fdf0cc"),
+        (3.5, 0.5, "Results", "#e8e8ee"),
+    ]
+    for x, y, label, color in boxes:
+        method_fig.add_shape(type="rect", x0=x-0.95, y0=y-0.35, x1=x+0.95, y1=y+0.35,
+                             fillcolor=color, line=dict(color="#444", width=1.5))
+        method_fig.add_annotation(x=x, y=y, text=f"<b>{label}</b>", showarrow=False,
+                                  font=dict(size=11))
+    # forward arrows
+    method_fig.add_annotation(x=1.55, y=2.0, ax=1.45, ay=2.0,
+                              text="analysis & modeling", showarrow=True, arrowhead=2,
+                              axref="x", ayref="y", font=dict(size=9))
+    method_fig.add_annotation(x=3.55, y=2.0, ax=3.45, ay=2.0,
+                              text="programming", showarrow=True, arrowhead=2,
+                              axref="x", ayref="y", font=dict(size=9))
+    method_fig.add_annotation(x=4.5, y=1.0, ax=4.5, ay=0.9,
+                              text="experimentation", showarrow=True, arrowhead=2,
+                              axref="x", ayref="y", font=dict(size=9))
+    # backward checks
+    method_fig.add_annotation(x=2.45, y=2.15, ax=1.55, ay=2.15, showarrow=True,
+                              arrowhead=2, axref="x", ayref="y",
+                              text="validation", font=dict(size=9, color="#2a7"),
+                              arrowcolor="#2a7")
+    method_fig.add_annotation(x=4.45, y=2.15, ax=3.55, ay=2.15, showarrow=True,
+                              arrowhead=2, axref="x", ayref="y",
+                              text="verification", font=dict(size=9, color="#2a7"),
+                              arrowcolor="#2a7")
+    method_fig.add_annotation(x=3.5, y=1.55, ax=3.5, ay=0.9, showarrow=True,
+                              arrowhead=2, axref="x", ayref="y",
+                              text="correction", font=dict(size=9, color="#c44"),
+                              arrowcolor="#c44")
+    # long loop: results back to real system
+    method_fig.add_annotation(x=0.5, y=2.0, ax=3.5, ay=0.5, showarrow=True,
+                              arrowhead=2, axref="x", ayref="y",
+                              text="interpretation & actions",
+                              font=dict(size=9), arrowcolor="#555")
+    method_fig.update_xaxes(visible=False, range=[-0.6, 5.6])
+    method_fig.update_yaxes(visible=False, range=[-0.1, 2.7])
+    method_fig.update_layout(height=320, margin=dict(l=0, r=0, t=0, b=0))
+    st.plotly_chart(method_fig, width="stretch")
 
-    # Build nodes and edges for an M/M/c Petri net
-    c_val = st.slider("Servers (c) in the Petri net", 1, 5, 2, key="pn_c")
+    st.divider()
 
-    if "pn_state" not in st.session_state or st.session_state.get("pn_c_prev") != c_val:
-        nodes = [
-            StreamlitFlowNode("arr", (0, 100),
-                              {"content": "Arrivals\n(token = customer)"},
-                              "input", source_position="right", target_position="left"),
-            StreamlitFlowNode("q", (220, 100),
-                              {"content": "Queue"},
-                              "default", source_position="right", target_position="left"),
-            StreamlitFlowNode("srv", (440, 100),
-                              {"content": f"Servers × {c_val}"},
-                              "default", source_position="right", target_position="left"),
-            StreamlitFlowNode("out", (660, 100),
-                              {"content": "Departed"},
-                              "output", source_position="right", target_position="left"),
-        ]
-        edges = [
-            StreamlitFlowEdge("e1", "arr", "q", animated=True),
-            StreamlitFlowEdge("e2", "q", "srv", animated=True),
-            StreamlitFlowEdge("e3", "srv", "out", animated=True),
-        ]
-        st.session_state.pn_state = StreamlitFlowState(nodes=nodes, edges=edges)
-        st.session_state.pn_c_prev = c_val
-
-    st.session_state.pn_state = streamlit_flow("pn", st.session_state.pn_state, height=260)
-
+    # ----------------------------------------------------------------
+    # B. Formal Petri net of the station-service
+    # ----------------------------------------------------------------
+    st.subheader("Petri net of the station-service")
     st.markdown(
-        f"""
-**Reading the diagram.** The **Servers** place holds `c = {c_val}` tokens in the
-initial marking. When the `serve` transition fires, it removes one token from
-**Queue**, one from **Servers**, and after the service delay deposits the
-customer token in **Departed** and returns the server token to **Servers**.
+        "A Petri net is a bipartite graph with two node types. **Places** (circles) "
+        "represent conditions; **transitions** (bars) represent events; **arcs** "
+        "connect a place to a transition or a transition to a place. **Tokens** "
+        "(black dots) mark which conditions are currently satisfied. The token "
+        "distribution is the **marking**, which is the state of the model. "
+        "A transition is **enabled** when every input place holds at least one "
+        "token. Firing removes one token from each input place and adds one to "
+        "each output place."
+    )
+    st.markdown(
+        "In this net, **Waiting** holds customers in the queue, **Idle** holds "
+        "free servers, **Busy** holds servers currently working, and **Done** "
+        "accumulates departed customers. **Start** and **End** are the two events."
+    )
 
-**Why a Petri net?** Stochastic Petri nets are a standard formalism for
-discrete-event systems with concurrency and resource sharing [citation:2].
-The `c` slider above is the Petri-net equivalent of the DES slider in the
-"Run simulation" tab — same parameter, two representations.
+    PN_PLACES = ["Waiting", "Idle", "Busy", "Done"]
+    PN_TRANSITIONS = {
+        "Start": {"pre": ["Waiting", "Idle"], "post": ["Busy"]},
+        "End":   {"pre": ["Busy"],            "post": ["Idle", "Done"]},
+    }
 
-**The choice of `PoissonIntervals` in the DES engine** solves a known bug
-in naive time-dependent distributions: when arrival rates change abruptly,
-a custom distribution that only looks at the *current* time can skip
-entire high-rate intervals [citation:1]. `PoissonIntervals` samples
-across the boundaries correctly [citation:6].
-        """
+    if "pn_marking" not in st.session_state:
+        st.session_state.pn_marking = {"Waiting": 3, "Idle": 1, "Busy": 0, "Done": 0}
+        st.session_state.pn_history = []
+
+    def enabled(marking):
+        return [t for t, spec in PN_TRANSITIONS.items()
+                if all(marking[p] >= 1 for p in spec["pre"])]
+
+    def fire(marking, transition):
+        new = dict(marking)
+        for p in PN_TRANSITIONS[transition]["pre"]:
+            new[p] -= 1
+        for p in PN_TRANSITIONS[transition]["post"]:
+            new[p] += 1
+        return new
+
+    ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 2])
+    with ctrl1:
+        if st.button("Fire Start", disabled="Start" not in enabled(st.session_state.pn_marking)):
+            st.session_state.pn_marking = fire(st.session_state.pn_marking, "Start")
+            st.session_state.pn_history.append("Start")
+            st.rerun()
+    with ctrl2:
+        if st.button("Fire End", disabled="End" not in enabled(st.session_state.pn_marking)):
+            st.session_state.pn_marking = fire(st.session_state.pn_marking, "End")
+            st.session_state.pn_history.append("End")
+            st.rerun()
+    with ctrl3:
+        if st.button("Reset to initial marking"):
+            st.session_state.pn_marking = {"Waiting": 3, "Idle": 1, "Busy": 0, "Done": 0}
+            st.session_state.pn_history = []
+            st.rerun()
+
+    pos = {
+        "Waiting": (0.0, 0.5),
+        "Start":   (1.5, 0.5),
+        "Idle":    (2.8, 0.0),
+        "Busy":    (2.8, 1.0),
+        "End":     (4.2, 1.0),
+        "Done":    (5.5, 1.0),
+    }
+
+    fig_pn = go.Figure()
+
+    arcs = [
+        ("Waiting", "Start", "#888"),
+        ("Idle", "Start", "#888"),
+        ("Start", "Busy", "#888"),
+        ("Busy", "End", "#888"),
+        ("End", "Idle", "#888"),
+        ("End", "Done", "#888"),
+    ]
+    for src, dst, color in arcs:
+        x0, y0 = pos[src]; x1, y1 = pos[dst]
+        fig_pn.add_annotation(x=x1, y=y1, ax=x0, ay=y0,
+                              showarrow=True, arrowhead=2, arrowsize=1.4,
+                              arrowcolor=color, arrowwidth=1.6,
+                              axref="x", ayref="y")
+
+    for p in PN_PLACES:
+        x, y = pos[p]
+        fig_pn.add_shape(type="circle", x0=x-0.35, y0=y-0.35, x1=x+0.35, y1=y+0.35,
+                         fillcolor="#e8f2ff", line=dict(color="#2266aa", width=2))
+        fig_pn.add_annotation(x=x, y=y-0.55, text=f"<b>{p}</b>", showarrow=False,
+                              font=dict(size=11))
+        n = st.session_state.pn_marking[p]
+        if n == 1:
+            offsets = [(0, 0)]
+        elif n == 2:
+            offsets = [(-0.12, 0), (0.12, 0)]
+        elif n == 3:
+            offsets = [(-0.13, 0.13), (0.13, 0.13), (0, -0.13)]
+        else:
+            offsets = [(0, 0)]
+        for dx, dy in offsets[:min(n, 3)]:
+            fig_pn.add_shape(type="circle", x0=x+dx-0.06, y0=y+dy-0.06,
+                             x1=x+dx+0.06, y1=y+dy+0.06,
+                             fillcolor="#111", line=dict(color="#111"))
+        if n > 3:
+            fig_pn.add_annotation(x=x+0.28, y=y-0.28, text=f"+{n-3}", showarrow=False,
+                                  font=dict(size=9, color="#111"))
+
+    for t in PN_TRANSITIONS:
+        x, y = pos[t]
+        fig_pn.add_shape(type="rect", x0=x-0.06, y0=y-0.35, x1=x+0.06, y1=y+0.35,
+                         fillcolor="#222", line=dict(color="#222"))
+        fig_pn.add_annotation(x=x, y=y-0.55, text=f"<b>{t}</b>", showarrow=False,
+                              font=dict(size=11))
+
+    fig_pn.update_xaxes(visible=False, range=[-0.8, 6.3])
+    fig_pn.update_yaxes(visible=False, range=[-0.9, 1.8])
+    fig_pn.update_layout(height=340, margin=dict(l=0, r=0, t=0, b=0))
+    st.plotly_chart(fig_pn, width="stretch")
+
+    m = st.session_state.pn_marking
+    en = enabled(m)
+    mc1, mc2 = st.columns(2)
+    with mc1:
+        st.markdown("**Current marking** M = ⟨Waiting, Idle, Busy, Done⟩")
+        st.code(f"M = <{m['Waiting']}, {m['Idle']}, {m['Busy']}, {m['Done']}>",
+                language="text")
+    with mc2:
+        st.markdown("**Enabled transitions**")
+        st.code(", ".join(en) if en else "none (deadlock)", language="text")
+
+    st.caption(
+        "Reset, then fire Start and End alternately. Each Start moves one "
+        "customer out of Waiting into Busy; each End returns the server to "
+        "Idle and moves the customer to Done. The marking tuple is the formal "
+        "state of the model."
+    )
+
+    st.divider()
+
+    # ----------------------------------------------------------------
+    # C. Classification of the model
+    # ----------------------------------------------------------------
+    st.subheader("Classification of the model")
+    st.markdown(
+        "Simulation models are classified along three axes. The SmartQueue "
+        "model sits at the position described below."
+    )
+    cls1, cls2, cls3 = st.columns(3)
+    cls1.markdown(
+        "**Static vs dynamic**\n\n"
+        "**Dynamic.** State variables change when events occur — an arrival, "
+        "a service start, a departure. The queue length is a function of time."
+    )
+    cls2.markdown(
+        "**Deterministic vs random**\n\n"
+        "**Random (stochastic).** Interarrival and service times are drawn "
+        "from probability distributions, so the results are estimates whose "
+        "spread across replications must be measured."
+    )
+    cls3.markdown(
+        "**Continuous vs discrete**\n\n"
+        "**Discrete.** State changes only at a finite, countable set of "
+        "instants — the event times. Time advances by next-event."
+    )
+    st.markdown(
+        "The model is **abstract (procedural)**: it is evaluated by "
+        "experimentation. Closed-form answers exist only for the M/M/c "
+        "restriction; the dataset in Phase 4 comes from running the engine."
+    )
+
+    st.divider()
+
+    # ----------------------------------------------------------------
+    # D. The four processes of the station-service
+    # ----------------------------------------------------------------
+    st.subheader("The four processes of the station-service")
+    st.markdown(
+        "A station-service simulation is organised around four cooperating "
+        "processes. The table maps each process to its role and to the "
+        "corresponding part of the Ciw implementation."
+    )
+    proc = pd.DataFrame({
+        "Process": ["Generator", "Controller", "Servers", "Releaser"],
+        "Role": ["creates customers at the arrival times",
+                 "decides when servers become active",
+                 "executes service for the configured number of servers",
+                 "records departures and frees the server"],
+        "In the implementation": ["arrival distribution",
+                                   "number of servers",
+                                   "service distribution",
+                                   "exit event / record"],
+    })
+    st.dataframe(proc, width="stretch", hide_index=True)
+
+    st.caption(
+        "In a single-server station, the generator and controller can be the "
+        "same process, and the server and releaser can be the same process. "
+        "In the multi-server case they separate cleanly."
     )
 
