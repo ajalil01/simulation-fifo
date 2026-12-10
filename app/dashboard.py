@@ -175,7 +175,7 @@ with tab_model:
     st.header("Model view")
 
     # ----------------------------------------------------------------
-    # A. Simulation methodology cycle
+    # A. Simulation methodology cycle (unchanged)
     # ----------------------------------------------------------------
     st.subheader("Simulation methodology cycle")
     st.markdown(
@@ -186,7 +186,6 @@ with tab_model:
         "The solid arrows go forward; the dashed arrows are the checks that keep "
         "the loop honest."
     )
-
     method_fig = go.Figure()
     boxes = [
         (0.5, 2.0, "Real system", "#d4f0e0"),
@@ -199,7 +198,6 @@ with tab_model:
                              fillcolor=color, line=dict(color="#444", width=1.5))
         method_fig.add_annotation(x=x, y=y, text=f"<b>{label}</b>", showarrow=False,
                                   font=dict(size=11))
-    # forward arrows
     method_fig.add_annotation(x=1.55, y=2.0, ax=1.45, ay=2.0,
                               text="analysis & modeling", showarrow=True, arrowhead=2,
                               axref="x", ayref="y", font=dict(size=9))
@@ -209,7 +207,6 @@ with tab_model:
     method_fig.add_annotation(x=4.5, y=1.0, ax=4.5, ay=0.9,
                               text="experimentation", showarrow=True, arrowhead=2,
                               axref="x", ayref="y", font=dict(size=9))
-    # backward checks
     method_fig.add_annotation(x=2.45, y=2.15, ax=1.55, ay=2.15, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
                               text="validation", font=dict(size=9, color="#2a7"),
@@ -222,7 +219,6 @@ with tab_model:
                               arrowhead=2, axref="x", ayref="y",
                               text="correction", font=dict(size=9, color="#c44"),
                               arrowcolor="#c44")
-    # long loop: results back to real system
     method_fig.add_annotation(x=0.5, y=2.0, ax=3.5, ay=0.5, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
                               text="interpretation & actions",
@@ -235,23 +231,27 @@ with tab_model:
     st.divider()
 
     # ----------------------------------------------------------------
-    # B. Formal Petri net of the station-service
+    # B. DYNAMIC Petri net — the number of servers c controls the marking
     # ----------------------------------------------------------------
     st.subheader("Petri net of the station-service")
+
     st.markdown(
-        "A Petri net is a bipartite graph with two node types. **Places** (circles) "
-        "represent conditions; **transitions** (bars) represent events; **arcs** "
-        "connect a place to a transition or a transition to a place. **Tokens** "
-        "(black dots) mark which conditions are currently satisfied. The token "
-        "distribution is the **marking**, which is the state of the model. "
-        "A transition is **enabled** when every input place holds at least one "
-        "token. Firing removes one token from each input place and adds one to "
-        "each output place."
+        "A Petri net has two node types. **Places** (circles) hold tokens that "
+        "represent resources or customers. **Transitions** (bars) are events. "
+        "**Arcs** connect a place to a transition (input) or a transition to a "
+        "place (output). A transition is **enabled** when every input place "
+        "holds at least one token; firing moves one token from each input place "
+        "to each output place. The token distribution is the **marking** — the "
+        "state of the model."
     )
     st.markdown(
-        "In this net, **Waiting** holds customers in the queue, **Idle** holds "
-        "free servers, **Busy** holds servers currently working, and **Done** "
-        "accumulates departed customers. **Start** and **End** are the two events."
+        "The four places are: **Waiting** (customers in the FIFO queue), "
+        "**Idle** (servers not currently working), **Busy** (servers currently "
+        "serving), and **Done** (departed customers). **Start** consumes one "
+        "Waiting and one Idle token to produce one Busy token. **End** consumes "
+        "one Busy token and produces one Idle token plus one Done token. "
+        "The number of servers **c** is the total number of server tokens: "
+        "`Idle + Busy = c` at every marking."
     )
 
     PN_PLACES = ["Waiting", "Idle", "Busy", "Done"]
@@ -260,9 +260,22 @@ with tab_model:
         "End":   {"pre": ["Busy"],            "post": ["Idle", "Done"]},
     }
 
-    if "pn_marking" not in st.session_state:
-        st.session_state.pn_marking = {"Waiting": 3, "Idle": 1, "Busy": 0, "Done": 0}
+    # --- Server-count slider drives the whole net ---
+    c_val = st.slider(
+        "Number of servers (c) — controls tokens in Idle and Busy",
+        min_value=1, max_value=6, value=2, key="pn_c",
+    )
+
+    # Reset the marking whenever c changes
+    if st.session_state.get("pn_c_prev") != c_val:
+        st.session_state.pn_marking = {
+            "Waiting": 3,
+            "Idle": c_val,
+            "Busy": 0,
+            "Done": 0,
+        }
         st.session_state.pn_history = []
+        st.session_state.pn_c_prev = c_val
 
     def enabled(marking):
         return [t for t, spec in PN_TRANSITIONS.items()
@@ -276,6 +289,7 @@ with tab_model:
             new[p] += 1
         return new
 
+    # --- Controls ---
     ctrl1, ctrl2, ctrl3 = st.columns([1, 1, 2])
     with ctrl1:
         if st.button("Fire Start", disabled="Start" not in enabled(st.session_state.pn_marking)):
@@ -289,10 +303,13 @@ with tab_model:
             st.rerun()
     with ctrl3:
         if st.button("Reset to initial marking"):
-            st.session_state.pn_marking = {"Waiting": 3, "Idle": 1, "Busy": 0, "Done": 0}
+            st.session_state.pn_marking = {
+                "Waiting": 3, "Idle": c_val, "Busy": 0, "Done": 0,
+            }
             st.session_state.pn_history = []
             st.rerun()
 
+    # --- Layout positions ---
     pos = {
         "Waiting": (0.0, 0.5),
         "Start":   (1.5, 0.5),
@@ -319,29 +336,50 @@ with tab_model:
                               arrowcolor=color, arrowwidth=1.6,
                               axref="x", ayref="y")
 
+    # --- Helper: draw n tokens inside a place, arranged in a small grid ---
+    def draw_tokens(fig, cx, cy, n):
+        if n == 0:
+            return
+        if n <= 4:
+            positions = [(0, 0), (-0.13, 0), (0.13, 0), (0, 0.13)][:n]
+        elif n <= 9:
+            # 3x3 grid
+            positions = [
+                (-0.15, 0.15), (0, 0.15), (0.15, 0.15),
+                (-0.15, 0),    (0, 0),    (0.15, 0),
+                (-0.15, -0.15), (0, -0.15), (0.15, -0.15),
+            ][:n]
+        else:
+            positions = [(0, 0)]
+        for dx, dy in positions:
+            fig.add_shape(type="circle",
+                          x0=cx+dx-0.055, y0=cy+dy-0.055,
+                          x1=cx+dx+0.055, y1=cy+dy+0.055,
+                          fillcolor="#111", line=dict(color="#111"))
+        if n > 9:
+            fig.add_annotation(x=cx+0.3, y=cy-0.3, text=f"+{n-9}",
+                               showarrow=False, font=dict(size=9, color="#111"))
+
+    # --- Draw places + tokens ---
     for p in PN_PLACES:
         x, y = pos[p]
-        fig_pn.add_shape(type="circle", x0=x-0.35, y0=y-0.35, x1=x+0.35, y1=y+0.35,
-                         fillcolor="#e8f2ff", line=dict(color="#2266aa", width=2))
-        fig_pn.add_annotation(x=x, y=y-0.55, text=f"<b>{p}</b>", showarrow=False,
-                              font=dict(size=11))
-        n = st.session_state.pn_marking[p]
-        if n == 1:
-            offsets = [(0, 0)]
-        elif n == 2:
-            offsets = [(-0.12, 0), (0.12, 0)]
-        elif n == 3:
-            offsets = [(-0.13, 0.13), (0.13, 0.13), (0, -0.13)]
+        # Colour Idle / Busy differently to show they are server places
+        if p in ("Idle", "Busy"):
+            fill = "#e6f4ea"  # green tint = server places
+            line_col = "#2e7d32"
         else:
-            offsets = [(0, 0)]
-        for dx, dy in offsets[:min(n, 3)]:
-            fig_pn.add_shape(type="circle", x0=x+dx-0.06, y0=y+dy-0.06,
-                             x1=x+dx+0.06, y1=y+dy+0.06,
-                             fillcolor="#111", line=dict(color="#111"))
-        if n > 3:
-            fig_pn.add_annotation(x=x+0.28, y=y-0.28, text=f"+{n-3}", showarrow=False,
-                                  font=dict(size=9, color="#111"))
+            fill = "#e8f2ff"
+            line_col = "#2266aa"
+        fig_pn.add_shape(type="circle", x0=x-0.35, y0=y-0.35, x1=x+0.35, y1=y+0.35,
+                         fillcolor=fill, line=dict(color=line_col, width=2))
+        # Label under the circle, with token count
+        n = st.session_state.pn_marking[p]
+        fig_pn.add_annotation(x=x, y=y-0.55,
+                              text=f"<b>{p}</b><br><sub>{n} token{'s' if n!=1 else ''}</sub>",
+                              showarrow=False, font=dict(size=11))
+        draw_tokens(fig_pn, x, y, n)
 
+    # --- Draw transitions ---
     for t in PN_TRANSITIONS:
         x, y = pos[t]
         fig_pn.add_shape(type="rect", x0=x-0.06, y0=y-0.35, x1=x+0.06, y1=y+0.35,
@@ -349,27 +387,44 @@ with tab_model:
         fig_pn.add_annotation(x=x, y=y-0.55, text=f"<b>{t}</b>", showarrow=False,
                               font=dict(size=11))
 
+    # Highlight enabled transitions with a green glow
+    for t in enabled(st.session_state.pn_marking):
+        x, y = pos[t]
+        fig_pn.add_shape(type="rect", x0=x-0.10, y0=y-0.40, x1=x+0.10, y1=y+0.40,
+                         fillcolor="rgba(46,125,50,0.0)",
+                         line=dict(color="#2e7d32", width=3))
+
     fig_pn.update_xaxes(visible=False, range=[-0.8, 6.3])
     fig_pn.update_yaxes(visible=False, range=[-0.9, 1.8])
-    fig_pn.update_layout(height=340, margin=dict(l=0, r=0, t=0, b=0))
+    fig_pn.update_layout(height=360, margin=dict(l=0, r=0, t=0, b=0))
     st.plotly_chart(fig_pn, width="stretch")
 
+    # --- Marking + conservation check ---
     m = st.session_state.pn_marking
     en = enabled(m)
-    mc1, mc2 = st.columns(2)
+    total_servers = m["Idle"] + m["Busy"]
+
+    mc1, mc2, mc3 = st.columns(3)
     with mc1:
         st.markdown("**Current marking** M = ⟨Waiting, Idle, Busy, Done⟩")
         st.code(f"M = <{m['Waiting']}, {m['Idle']}, {m['Busy']}, {m['Done']}>",
                 language="text")
     with mc2:
+        st.markdown("**Server conservation** (Idle + Busy = c)")
+        st.code(f"{m['Idle']} + {m['Busy']} = {total_servers}   (c = {c_val})",
+                language="text")
+        if total_servers != c_val:
+            st.error("Conservation violated — this is a bug.")
+    with mc3:
         st.markdown("**Enabled transitions**")
         st.code(", ".join(en) if en else "none (deadlock)", language="text")
 
     st.caption(
-        "Reset, then fire Start and End alternately. Each Start moves one "
-        "customer out of Waiting into Busy; each End returns the server to "
-        "Idle and moves the customer to Done. The marking tuple is the formal "
-        "state of the model."
+        "Change **c** above and the net redraws: Idle starts with c tokens, "
+        "and Idle + Busy = c in every marking. Fire Start to move one customer "
+        "from Waiting into Busy (using one Idle token); fire End to return the "
+        "server to Idle and move the customer to Done. Green-bordered bars are "
+        "enabled transitions."
     )
 
     st.divider()
