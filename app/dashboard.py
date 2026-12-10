@@ -80,7 +80,7 @@ with tab_overview:
     fig.add_vline(x=1.0, line_dash="dot", line_color="#555", opacity=0.6,
                   annotation_text="ρ = 1 (unstable)", annotation_position="top")
     fig.update_layout(height=520, legend_title="servers")
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig, use_container_width=True)
     st.caption("Each point is one simulation run. The vertical cluster above ρ=1 "
                "is the finite-horizon artefact of an overloaded queue.")
 
@@ -90,7 +90,7 @@ with tab_overview:
         d = f2.multiselect("Service dist", df.service_dist.unique(), df.service_dist.unique())
         n = f3.multiselect("Servers", sorted(df.num_servers.unique()), sorted(df.num_servers.unique()))
         filt = df[df.schedule_name.isin(s) & df.service_dist.isin(d) & df.num_servers.isin(n)]
-        st.dataframe(filt.head(150), width="stretch", hide_index=True)
+        st.dataframe(filt.head(150), use_container_width=True, hide_index=True)
 
 # ======================================================================
 # LIVE
@@ -105,6 +105,12 @@ with tab_live:
     if st.button("Run", type="primary"):
         with st.spinner("Ciw simulation..."):
             r = run_sim(n_srv, sched, dist, int(seed))
+        st.session_state.simulation_results = r
+        st.session_state.simulation_params = (n_srv, sched, dist, int(seed))
+
+    # Display stored simulation results if they exist and params match
+    r = st.session_state.get("simulation_results", None)
+    if r is not None and st.session_state.get("simulation_params", None) == (n_srv, sched, dist, int(seed)):
         if r.empty:
             st.warning("No customers served in this run.")
         else:
@@ -119,9 +125,9 @@ with tab_live:
             fig.add_vline(x=5, line_dash="dash", line_color="#C44E52",
                           annotation_text="SLA 5 min", annotation_position="top")
             fig.update_layout(height=360, showlegend=False, title="Waiting-time distribution")
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(fig, use_container_width=True)
             st.dataframe(r[["arrival", "start", "departure", "wait", "service"]].head(25),
-                         width="stretch", hide_index=True)
+                         use_container_width=True, hide_index=True)
 
 # ======================================================================
 # QUEUE OVER DAY
@@ -156,7 +162,7 @@ with tab_day:
             prev = end
         fig.update_layout(height=440, xaxis_title="time (min)", yaxis_title="queue length",
                           showlegend=False, title="Queue length over the day")
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, use_container_width=True)
         st.caption("Peak windows shaded. The queue builds when λ approaches c·μ.")
 
 # ======================================================================
