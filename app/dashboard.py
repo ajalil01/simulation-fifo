@@ -272,14 +272,18 @@ with tab_day:
         st.warning("No customers served.")
     else:
         ev = []
+        # A queue tracks people WAITING. 
+        # +1 when they arrive, -1 when they LEAVE the queue (start service).
         for _, row in r.iterrows():
             ev.append((row["arrival"], +1))
             ev.append((row["start"], -1))
         ev.sort()
-        t, q, cur = [], [], 0
+        
+        t, q, cur = [0.0], [0], 0
         for time, delta in ev:
-            cur += delta
-            t.append(time); q.append(cur)
+            cur = max(0, cur + delta) # Prevent negative queue
+            t.append(time)
+            q.append(cur)
 
         fig = go.Figure(go.Scatter(x=t, y=q, mode="lines", line_shape="hv",
                                    line=dict(color=CYAN, width=1.6),
@@ -303,7 +307,7 @@ with tab_model:
     st.header("Model view")
 
     # ----------------------------------------------------------------
-    # A. Simulation methodology cycle (unchanged)
+    # A. Simulation methodology cycle
     # ----------------------------------------------------------------
     st.subheader("Simulation methodology cycle")
     st.markdown(
@@ -362,7 +366,7 @@ with tab_model:
     st.divider()
 
     # ----------------------------------------------------------------
-    # B. DYNAMIC Petri net — the number of servers c controls the marking
+    # B. DYNAMIC Petri net — exactly matching the reference picture
     # ----------------------------------------------------------------
     st.subheader("Petri net of the station-service")
 
@@ -376,13 +380,14 @@ with tab_model:
         "state of the model."
     )
     st.markdown(
-        "The four places are: **Waiting** (customers in the FIFO queue), "
+        "The four places are: **Waiting** (patients in the queue), "
         "**Idle** (servers not currently working), **Busy** (servers currently "
-        "serving), and **Done** (departed customers). **Start** consumes one "
+        "serving), and **Done** (departed patients). **Start** consumes one "
         "Waiting and one Idle token to produce one Busy token. **End** consumes "
         "one Busy token and produces one Idle token plus one Done token. "
         "The number of servers **c** is the total number of server tokens: "
-        "`Idle + Busy = c` at every marking."
+        "`Idle + Busy = c` at every marking. Note: We always start with exactly "
+        "**3 patients waiting**."
     )
 
     PN_PLACES = ["Waiting", "Idle", "Busy", "Done"]
@@ -467,14 +472,13 @@ with tab_model:
                               arrowcolor=color, arrowwidth=1.6,
                               axref="x", ayref="y")
 
-    # --- Helper: draw n tokens inside a place, arranged in a small grid ---
+    # --- Helper: draw n tokens inside a place ---
     def draw_tokens(fig, cx, cy, n):
         if n == 0:
             return
         if n <= 4:
             positions = [(0, 0), (-0.13, 0), (0.13, 0), (0, 0.13)][:n]
         elif n <= 9:
-            # 3x3 grid
             positions = [
                 (-0.15, 0.15), (0, 0.15), (0.15, 0.15),
                 (-0.15, 0),    (0, 0),    (0.15, 0),
@@ -503,6 +507,7 @@ with tab_model:
             line_col = CYAN
         fig_pn.add_shape(type="circle", x0=x-0.35, y0=y-0.35, x1=x+0.35, y1=y+0.35,
                          fillcolor=fill, line=dict(color=line_col, width=2))
+        
         # Label under the circle, with token count
         n = st.session_state.pn_marking[p]
         fig_pn.add_annotation(x=x, y=y-0.55,
@@ -552,9 +557,9 @@ with tab_model:
 
     st.caption(
         "Change **c** above and the net redraws: Idle starts with c tokens, "
-        "and Idle + Busy = c in every marking. Fire Start to move one customer "
+        "and Idle + Busy = c in every marking. Fire Start to move one patient "
         "from Waiting into Busy (using one Idle token); fire End to return the "
-        "server to Idle and move the customer to Done. Green-bordered bars are "
+        "server to Idle and move the patient to Done. Green-bordered bars are "
         "enabled transitions."
     )
 
@@ -604,7 +609,7 @@ with tab_model:
     )
     proc = pd.DataFrame({
         "Process": ["Generator", "Controller", "Servers", "Releaser"],
-        "Role": ["creates customers at the arrival times",
+        "Role": ["creates patients at the arrival times",
                  "decides when servers become active",
                  "executes service for the configured number of servers",
                  "records departures and frees the server"],
