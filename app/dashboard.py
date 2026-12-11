@@ -4,6 +4,8 @@ Model view draws the formal diagrams that underpin the project:
 the methodology cycle, the Petri net with real tokens and a firing rule,
 the model classification, and the four station-service processes.
 
+Style: cyberpunk, minimal, clean (dark base, neon cyan / magenta accents).
+
 Run: streamlit run app/dashboard.py
 """
 import sys
@@ -13,6 +15,7 @@ import numpy as np
 import pandas as pd
 import plotly.express as px
 import plotly.graph_objects as go
+import plotly.io as pio
 import streamlit as st
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -23,6 +26,124 @@ from phase4_experiments import ARRIVAL_SCHEDULES, HORIZON, build_ciw_network
 
 st.set_page_config(page_title="SmartQueue", layout="wide")
 DATA_CSV = ROOT / "data" / "simulation_runs.csv"
+
+# ======================================================================
+# THEME — cyberpunk / minimal / clean
+# ======================================================================
+BG = "#07070d"
+PANEL = "#0e0e18"
+LINE = "#23233a"
+TEXT = "#d7e0f0"
+MUTED = "#6b7394"
+CYAN = "#00f0ff"
+MAGENTA = "#ff2a6d"
+GREEN = "#05ffa1"
+YELLOW = "#f9f871"
+VIOLET = "#9d4edd"
+NEON = [CYAN, MAGENTA, GREEN, YELLOW, VIOLET, "#ff9f1c"]
+MONO = "JetBrains Mono, SF Mono, Menlo, Consolas, monospace"
+
+pio.templates["cyber"] = go.layout.Template(
+    layout=dict(
+        paper_bgcolor="rgba(0,0,0,0)",
+        plot_bgcolor="rgba(0,0,0,0)",
+        font=dict(family=MONO, color=TEXT, size=12),
+        colorway=NEON,
+        title=dict(font=dict(size=14, color=CYAN)),
+        xaxis=dict(gridcolor=LINE, zerolinecolor=LINE, linecolor=LINE,
+                   tickfont=dict(color=MUTED), title=dict(font=dict(color=MUTED))),
+        yaxis=dict(gridcolor=LINE, zerolinecolor=LINE, linecolor=LINE,
+                   tickfont=dict(color=MUTED), title=dict(font=dict(color=MUTED))),
+        legend=dict(bgcolor="rgba(0,0,0,0)", font=dict(color=MUTED)),
+        hoverlabel=dict(bgcolor=PANEL, bordercolor=CYAN, font=dict(family=MONO, color=TEXT)),
+    )
+)
+pio.templates.default = "cyber"
+
+st.markdown(
+    """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@300;400;500;700&display=swap');
+
+html, body, [class*="css"], .stApp, .stMarkdown, button, input, select, textarea {
+    font-family: 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace !important;
+}
+.stApp { background: #07070d; color: #d7e0f0; }
+header[data-testid="stHeader"] { background: transparent; }
+.block-container { padding-top: 2.2rem; max-width: 1280px; }
+
+/* Headings */
+h1 {
+    color: #00f0ff !important; font-weight: 700 !important; letter-spacing: -0.02em;
+    text-shadow: 0 0 18px rgba(0,240,255,0.45);
+}
+h2, h3 { color: #d7e0f0 !important; font-weight: 500 !important; letter-spacing: -0.01em; }
+h3 { border-left: 2px solid #ff2a6d; padding-left: 0.6rem; }
+p, li, label, .stMarkdown { color: #b9c3dc; }
+strong { color: #00f0ff; font-weight: 500; }
+[data-testid="stCaptionContainer"], .stCaption { color: #6b7394 !important; }
+hr { border-color: #23233a !important; }
+
+/* Tabs */
+.stTabs [data-baseweb="tab-list"] { gap: 0.25rem; border-bottom: 1px solid #23233a; }
+.stTabs [data-baseweb="tab"] {
+    background: transparent; color: #6b7394; border-radius: 0; padding: 0.5rem 1rem;
+    letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.78rem;
+}
+.stTabs [aria-selected="true"] { color: #00f0ff !important; }
+.stTabs [data-baseweb="tab-highlight"] { background-color: #00f0ff !important; box-shadow: 0 0 10px #00f0ff; }
+.stTabs [data-baseweb="tab-border"] { background-color: #23233a !important; }
+
+/* Metrics */
+[data-testid="stMetric"] {
+    background: #0e0e18; border: 1px solid #23233a; border-left: 2px solid #00f0ff;
+    padding: 0.9rem 1.1rem; border-radius: 2px;
+}
+[data-testid="stMetricLabel"] p { color: #6b7394 !important; text-transform: uppercase; letter-spacing: 0.08em; font-size: 0.7rem; }
+[data-testid="stMetricValue"] { color: #00f0ff; font-weight: 500; }
+
+/* Buttons */
+.stButton > button {
+    background: transparent; color: #00f0ff; border: 1px solid #00f0ff; border-radius: 2px;
+    letter-spacing: 0.06em; text-transform: uppercase; font-size: 0.78rem;
+    transition: all 0.15s ease;
+}
+.stButton > button:hover:not(:disabled) {
+    background: #00f0ff; color: #07070d; box-shadow: 0 0 16px rgba(0,240,255,0.55); border-color: #00f0ff;
+}
+.stButton > button:disabled { color: #3a3f5c; border-color: #23233a; background: transparent; }
+.stButton > button[kind="primary"] { border-color: #ff2a6d; color: #ff2a6d; }
+.stButton > button[kind="primary"]:hover:not(:disabled) {
+    background: #ff2a6d; color: #07070d; box-shadow: 0 0 16px rgba(255,42,109,0.55);
+}
+
+/* Inputs */
+[data-baseweb="select"] > div, [data-baseweb="input"] > div, .stNumberInput input {
+    background: #0e0e18 !important; border-color: #23233a !important; border-radius: 2px !important; color: #d7e0f0 !important;
+}
+[data-baseweb="select"] > div:hover, [data-baseweb="input"] > div:focus-within { border-color: #00f0ff !important; }
+[data-baseweb="tag"] { background: #1a1a2e !important; border: 1px solid #00f0ff; border-radius: 2px; }
+[data-testid="stSlider"] [role="slider"] { background: #00f0ff !important; box-shadow: 0 0 10px #00f0ff; }
+[data-testid="stSlider"] [data-testid="stThumbValue"] { color: #00f0ff; }
+
+/* Code, tables, expanders, alerts */
+.stCode, [data-testid="stCode"], pre {
+    background: #0e0e18 !important; border: 1px solid #23233a; border-radius: 2px;
+}
+code { color: #05ffa1 !important; background: transparent !important; }
+[data-testid="stDataFrame"] { border: 1px solid #23233a; border-radius: 2px; }
+[data-testid="stExpander"] { border: 1px solid #23233a; border-radius: 2px; background: #0a0a12; }
+[data-testid="stExpander"] summary { color: #6b7394; }
+[data-testid="stAlert"] { background: #0e0e18; border: 1px solid #23233a; border-radius: 2px; }
+
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-track { background: #07070d; }
+::-webkit-scrollbar-thumb { background: #23233a; }
+::-webkit-scrollbar-thumb:hover { background: #00f0ff; }
+</style>
+""",
+    unsafe_allow_html=True,
+)
 
 
 @st.cache_data
@@ -79,13 +200,16 @@ with tab_overview:
         color="num_servers", symbol="service_dist",
         hover_data=["schedule_name", "seed"],
         labels={"server_utilisation": "utilisation ρ", "avg_waiting_time": "avg wait (min)"},
-        opacity=0.45,
-        color_discrete_sequence=px.colors.qualitative.Safe,
+        opacity=0.6,
+        color_discrete_sequence=NEON,
+        color_continuous_scale=[CYAN, VIOLET, MAGENTA],
     )
-    fig.add_vline(x=1.0, line_dash="dot", line_color="#555", opacity=0.6,
-                  annotation_text="ρ = 1 (unstable)", annotation_position="top")
+    fig.update_traces(marker=dict(size=7, line=dict(width=0)))
+    fig.add_vline(x=1.0, line_dash="dot", line_color=MAGENTA, opacity=0.8,
+                  annotation_text="ρ = 1 (unstable)", annotation_position="top",
+                  annotation_font_color=MAGENTA)
     fig.update_layout(height=520, legend_title="servers")
-    st.plotly_chart(fig, width="stretch")
+    st.plotly_chart(fig, width="stretch", theme=None)
     st.caption("Each point is one simulation run. The vertical cluster above ρ=1 "
                "is the finite-horizon artefact of an overloaded queue.")
 
@@ -124,11 +248,13 @@ with tab_live:
 
             fig = px.histogram(r, x="wait", nbins=45,
                                labels={"wait": "waiting time (min)"},
-                               color_discrete_sequence=["#4C72B0"])
-            fig.add_vline(x=5, line_dash="dash", line_color="#C44E52",
-                          annotation_text="SLA 5 min", annotation_position="top")
+                               color_discrete_sequence=[CYAN])
+            fig.update_traces(marker_line_width=0, opacity=0.85)
+            fig.add_vline(x=5, line_dash="dash", line_color=MAGENTA,
+                          annotation_text="SLA 5 min", annotation_position="top",
+                          annotation_font_color=MAGENTA)
             fig.update_layout(height=360, showlegend=False, title="Waiting-time distribution")
-            st.plotly_chart(fig, width="stretch")
+            st.plotly_chart(fig, width="stretch", theme=None)
             st.dataframe(r[["arrival", "start", "departure", "wait", "service"]].head(25),
                          width="stretch", hide_index=True)
 
@@ -156,16 +282,18 @@ with tab_day:
             t.append(time); q.append(cur)
 
         fig = go.Figure(go.Scatter(x=t, y=q, mode="lines", line_shape="hv",
-                                   line=dict(color="#4C72B0", width=1.5)))
+                                   line=dict(color=CYAN, width=1.6),
+                                   fill="tozeroy", fillcolor="rgba(0,240,255,0.07)"))
         prev = 0
         for end, rate in ARRIVAL_SCHEDULES[sched_d]:
             if rate >= 0.22:
-                fig.add_vrect(x0=prev, x1=end, fillcolor="#C44E52", opacity=0.06,
-                              line_width=0, annotation_text="peak", annotation_position="top left")
+                fig.add_vrect(x0=prev, x1=end, fillcolor=MAGENTA, opacity=0.10,
+                              line_width=0, annotation_text="peak", annotation_position="top left",
+                              annotation_font_color=MAGENTA)
             prev = end
         fig.update_layout(height=440, xaxis_title="time (min)", yaxis_title="queue length",
                           showlegend=False, title="Queue length over the day")
-        st.plotly_chart(fig, width="stretch")
+        st.plotly_chart(fig, width="stretch", theme=None)
         st.caption("Peak windows shaded. The queue builds when λ approaches c·μ.")
 
 # ======================================================================
@@ -188,45 +316,48 @@ with tab_model:
     )
     method_fig = go.Figure()
     boxes = [
-        (0.5, 2.0, "Real system", "#d4f0e0"),
-        (2.5, 2.0, "Conceptual model", "#d6e6fa"),
-        (4.5, 2.0, "Simulation program", "#fdf0cc"),
-        (3.5, 0.5, "Results", "#e8e8ee"),
+        (0.5, 2.0, "Real system", GREEN),
+        (2.5, 2.0, "Conceptual model", CYAN),
+        (4.5, 2.0, "Simulation program", YELLOW),
+        (3.5, 0.5, "Results", VIOLET),
     ]
     for x, y, label, color in boxes:
         method_fig.add_shape(type="rect", x0=x-0.95, y0=y-0.35, x1=x+0.95, y1=y+0.35,
-                             fillcolor=color, line=dict(color="#444", width=1.5))
+                             fillcolor=PANEL, line=dict(color=color, width=1.5))
         method_fig.add_annotation(x=x, y=y, text=f"<b>{label}</b>", showarrow=False,
-                                  font=dict(size=11))
+                                  font=dict(size=11, color=color))
     method_fig.add_annotation(x=1.55, y=2.0, ax=1.45, ay=2.0,
                               text="analysis & modeling", showarrow=True, arrowhead=2,
-                              axref="x", ayref="y", font=dict(size=9))
+                              axref="x", ayref="y", font=dict(size=9, color=MUTED),
+                              arrowcolor=MUTED)
     method_fig.add_annotation(x=3.55, y=2.0, ax=3.45, ay=2.0,
                               text="programming", showarrow=True, arrowhead=2,
-                              axref="x", ayref="y", font=dict(size=9))
+                              axref="x", ayref="y", font=dict(size=9, color=MUTED),
+                              arrowcolor=MUTED)
     method_fig.add_annotation(x=4.5, y=1.0, ax=4.5, ay=0.9,
                               text="experimentation", showarrow=True, arrowhead=2,
-                              axref="x", ayref="y", font=dict(size=9))
+                              axref="x", ayref="y", font=dict(size=9, color=MUTED),
+                              arrowcolor=MUTED)
     method_fig.add_annotation(x=2.45, y=2.15, ax=1.55, ay=2.15, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
-                              text="validation", font=dict(size=9, color="#2a7"),
-                              arrowcolor="#2a7")
+                              text="validation", font=dict(size=9, color=GREEN),
+                              arrowcolor=GREEN)
     method_fig.add_annotation(x=4.45, y=2.15, ax=3.55, ay=2.15, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
-                              text="verification", font=dict(size=9, color="#2a7"),
-                              arrowcolor="#2a7")
+                              text="verification", font=dict(size=9, color=GREEN),
+                              arrowcolor=GREEN)
     method_fig.add_annotation(x=3.5, y=1.55, ax=3.5, ay=0.9, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
-                              text="correction", font=dict(size=9, color="#c44"),
-                              arrowcolor="#c44")
+                              text="correction", font=dict(size=9, color=MAGENTA),
+                              arrowcolor=MAGENTA)
     method_fig.add_annotation(x=0.5, y=2.0, ax=3.5, ay=0.5, showarrow=True,
                               arrowhead=2, axref="x", ayref="y",
                               text="interpretation & actions",
-                              font=dict(size=9), arrowcolor="#555")
+                              font=dict(size=9, color=MUTED), arrowcolor=MUTED)
     method_fig.update_xaxes(visible=False, range=[-0.6, 5.6])
     method_fig.update_yaxes(visible=False, range=[-0.1, 2.7])
     method_fig.update_layout(height=320, margin=dict(l=0, r=0, t=0, b=0))
-    st.plotly_chart(method_fig, width="stretch")
+    st.plotly_chart(method_fig, width="stretch", theme=None)
 
     st.divider()
 
@@ -322,12 +453,12 @@ with tab_model:
     fig_pn = go.Figure()
 
     arcs = [
-        ("Waiting", "Start", "#888"),
-        ("Idle", "Start", "#888"),
-        ("Start", "Busy", "#888"),
-        ("Busy", "End", "#888"),
-        ("End", "Idle", "#888"),
-        ("End", "Done", "#888"),
+        ("Waiting", "Start", MUTED),
+        ("Idle", "Start", MUTED),
+        ("Start", "Busy", MUTED),
+        ("Busy", "End", MUTED),
+        ("End", "Idle", MUTED),
+        ("End", "Done", MUTED),
     ]
     for src, dst, color in arcs:
         x0, y0 = pos[src]; x1, y1 = pos[dst]
@@ -355,49 +486,49 @@ with tab_model:
             fig.add_shape(type="circle",
                           x0=cx+dx-0.055, y0=cy+dy-0.055,
                           x1=cx+dx+0.055, y1=cy+dy+0.055,
-                          fillcolor="#111", line=dict(color="#111"))
+                          fillcolor=YELLOW, line=dict(color=YELLOW))
         if n > 9:
             fig.add_annotation(x=cx+0.3, y=cy-0.3, text=f"+{n-9}",
-                               showarrow=False, font=dict(size=9, color="#111"))
+                               showarrow=False, font=dict(size=9, color=YELLOW))
 
     # --- Draw places + tokens ---
     for p in PN_PLACES:
         x, y = pos[p]
-        # Colour Idle / Busy differently to show they are server places
+        # Idle / Busy are server places (green), the rest are customer places (cyan)
         if p in ("Idle", "Busy"):
-            fill = "#e6f4ea"  # green tint = server places
-            line_col = "#2e7d32"
+            fill = "rgba(5,255,161,0.06)"
+            line_col = GREEN
         else:
-            fill = "#e8f2ff"
-            line_col = "#2266aa"
+            fill = "rgba(0,240,255,0.06)"
+            line_col = CYAN
         fig_pn.add_shape(type="circle", x0=x-0.35, y0=y-0.35, x1=x+0.35, y1=y+0.35,
                          fillcolor=fill, line=dict(color=line_col, width=2))
         # Label under the circle, with token count
         n = st.session_state.pn_marking[p]
         fig_pn.add_annotation(x=x, y=y-0.55,
                               text=f"<b>{p}</b><br><sub>{n} token{'s' if n!=1 else ''}</sub>",
-                              showarrow=False, font=dict(size=11))
+                              showarrow=False, font=dict(size=11, color=TEXT))
         draw_tokens(fig_pn, x, y, n)
 
     # --- Draw transitions ---
     for t in PN_TRANSITIONS:
         x, y = pos[t]
         fig_pn.add_shape(type="rect", x0=x-0.06, y0=y-0.35, x1=x+0.06, y1=y+0.35,
-                         fillcolor="#222", line=dict(color="#222"))
+                         fillcolor=MAGENTA, line=dict(color=MAGENTA))
         fig_pn.add_annotation(x=x, y=y-0.55, text=f"<b>{t}</b>", showarrow=False,
-                              font=dict(size=11))
+                              font=dict(size=11, color=MAGENTA))
 
-    # Highlight enabled transitions with a green glow
+    # Highlight enabled transitions with a neon outline
     for t in enabled(st.session_state.pn_marking):
         x, y = pos[t]
         fig_pn.add_shape(type="rect", x0=x-0.10, y0=y-0.40, x1=x+0.10, y1=y+0.40,
-                         fillcolor="rgba(46,125,50,0.0)",
-                         line=dict(color="#2e7d32", width=3))
+                         fillcolor="rgba(5,255,161,0.0)",
+                         line=dict(color=GREEN, width=3))
 
     fig_pn.update_xaxes(visible=False, range=[-0.8, 6.3])
     fig_pn.update_yaxes(visible=False, range=[-0.9, 1.8])
     fig_pn.update_layout(height=360, margin=dict(l=0, r=0, t=0, b=0))
-    st.plotly_chart(fig_pn, width="stretch")
+    st.plotly_chart(fig_pn, width="stretch", theme=None)
 
     # --- Marking + conservation check ---
     m = st.session_state.pn_marking
